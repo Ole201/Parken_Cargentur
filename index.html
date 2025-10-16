@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <title>CARGENTUR Parkmanager – Live (CI, Supabase Realtime)</title>
+  <!-- Fonts (CI) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@600;700&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      /* CARGENTUR CI */
+      --ci-primary:#00386A; /* Dunkelblau */
+      --ci-accent:#4CB4E7;  /* Hellblau  */
+      --bg:#f5f9ff; --card:#ffffff; --muted:#475569; --text:#0f172a; --border:#cfe8fb;
+      --good:#e7f7ef; --busy:#ffe6e6; --label:#eef6ff; --shadow:0 6px 16px rgba(0,0,0,.08);
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:Roboto, system-ui, -apple-system, Segoe UI, Arial}
+    .wrap{max-width:1100px;margin:0 auto;padding:14px;display:grid;grid-template-columns:1fr 320px;gap:14px}
+    @media(max-width:900px){.wrap{grid-template-columns:1fr;padding-bottom:140px}}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    h1{font:700 22px/1.1 'Open Sans', Roboto, Arial;margin:0;color:var(--ci-primary)}
+    .sub{font-size:12px;color:var(--muted)}
+
+    .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+    .tab{padding:9px 13px;border:1px solid var(--ci-accent);border-radius:14px;background:var(--card);cursor:pointer;font-weight:600;color:var(--ci-primary);box-shadow:var(--shadow)}
+    .tab.active{outline:2px solid var(--ci-accent)}
+
+    .panel{border:1px solid var(--ci-accent);border-radius:16px;background:var(--card);box-shadow:var(--shadow)}
+    .panel .body{padding:12px}
+
+    .legend{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--muted)}
+    .sw{width:14px;height:14px;border-radius:4px;border:1px solid var(--ci-accent)}
+    .sw.green{background:var(--good)} .sw.red{background:var(--busy)}
+
+    .spotlist{display:flex;flex-direction:column;gap:10px}
+    .spot{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center}
+    .label{padding:10px;border:1px solid var(--ci-accent);border-radius:12px;background:var(--label);font:700 14px/1 'Open Sans', Roboto, Arial;color:var(--ci-primary);text-align:center}
+    .entry{width:100%;padding:12px;border:1px solid var(--ci-accent);border-radius:12px;background:var(--card);font:700 14px/1 Roboto, Arial;color:var(--text);text-align:center;outline:none;transition:.15s}
+    .entry.free{background:var(--good)} .entry.busy{background:var(--busy)}
+
+    .side{position:sticky;top:14px}
+    .btn{padding:10px 14px;border-radius:12px;border:1px solid var(--ci-accent);background:var(--ci-primary);color:#fff;font-weight:700;cursor:pointer}
+    .btn.ghost{background:#e7f3ff;color:var(--ci-primary)}
+    .status{font-size:12px;color:var(--muted)}
+
+    .toast{position:fixed;right:14px;bottom:160px;padding:10px 14px;background:var(--ci-primary);color:#fff;border-radius:12px;opacity:0;transform:translateY(8px);transition:.25s;box-shadow:var(--shadow);z-index:60}
+    .toast.show{opacity:1;transform:translateY(0)}
+
+    .mobile{display:none}
+    @media(max-width:900px){.side{display:none}.mobile{display:block;position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--ci-accent);box-shadow:0 -8px 24px rgba(0,0,0,.08);z-index:50}}
+    input[type=text],textarea{width:100%;padding:10px;border:1px solid var(--ci-accent);border-radius:12px;background:#fff}
+    textarea{min-height:72px}
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="row">
+        <div>
+          <h1>CARGENTUR Parkmanager</h1>
+          <div class="sub">CI-Farben ✓ • Live-Mehrnutzer mit Supabase ✓ • Tippen → Eingeben → <b>Speichern</b></div>
+        </div>
+        <button class="tab" id="settingsBtn">⚙️ Einstellungen</button>
+      </div>
+
+      <div id="settings" class="panel" style="display:none;margin-top:8px">
+        <div class="body">
+          <div class="sub"><b>Supabase</b> URL & Anon-Key eintragen (Project → Settings → API).</div>
+          <div style="display:grid;gap:8px;margin-top:8px">
+            <input id="sbUrl" type="text" placeholder="https://YOUR-PROJECT.supabase.co" />
+            <input id="sbKey" type="text" placeholder="eyJhbGciOi... (anon public key)" />
+          </div>
+        </div>
+      </div>
+
+      <div id="tabs" class="tabs"></div>
+
+      <div class="panel">
+        <div class="body">
+          <div class="row" style="margin-bottom:6px">
+            <div class="legend">
+              <span class="sw green"></span><span>frei</span>
+              <span class="sw red"></span><span>belegt</span>
+            </div>
+            <div class="status" id="current">Kein Platz ausgewählt</div>
+          </div>
+          <div id="spotHost" class="spotlist"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel"><div class="body">
+        <div style="display:grid;gap:8px">
+          <label>Fahrzeug / Kennzeichen</label>
+          <input id="fahrz" type="text" placeholder="z. B. STA-AB 123" />
+          <label>Kommentar</label>
+          <textarea id="komm" placeholder="optional"></textarea>
+          <div class="row">
+            <div id="ts" class="status">Zeitstempel wird beim Speichern gesetzt</div>
+            <div>
+              <button class="btn ghost" id="clearBtn">Feld leeren</button>
+              <button class="btn" id="saveBtn">Speichern</button>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="mobile">
+      <div class="body" style="padding:10px 12px">
+        <div style="display:grid;gap:8px">
+          <label>Fahrzeug / Kennzeichen</label>
+          <input id="fahrz_m" type="text" placeholder="z. B. STA-AB 123" />
+          <label>Kommentar</label>
+          <textarea id="komm_m" placeholder="optional"></textarea>
+          <div class="row">
+            <div id="ts_m" class="status">Zeitstempel wird beim Speichern gesetzt</div>
+            <div>
+              <button class="btn ghost" id="clearBtn_m">Feld leeren</button>
+              <button class="btn" id="saveBtn_m">Speichern</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Gespeichert</div>
+
+<script>
+// ======== Flächen (exakt) ========
+const AREAS = [
+  { id:'p7',    name:'Parkhaus P7 (Ebene P7)',        codes:['P7-1','P7-2','P7-3'] },
+  { id:'p11',   name:'Parkhaus P11 (Ebene P11)',      codes:['P11-1','P11-2','P11-3','P11-4'] },
+  { id:'tg',    name:'Tiefgarage',                    codes:['TG-1','TG-2','TG-3','TG-4','TG-5','TG-6','TG-7'] },
+  { id:'wuerth',name:'WÜRTH‑Parkplatz',               codes:['WUE-1','WUE-2','WUE-3'] },
+  { id:'front', name:'Vor dem Haus',                  codes:['FR-1','FR-2','FR-3','FR-4'] },
+];
+
+// ======== Supabase Setup ========
+const CFG = JSON.parse(localStorage.getItem('cg_sb_cfg')||'{}');
+let SB_URL = CFG.url || '';
+let SB_KEY = CFG.key || '';
+let supabase = null; let channel = null;
+
+async function initSupabase(){
+  if(!SB_URL || !SB_KEY){ supabase=null; return; }
+  supabase = window.supabase.createClient(SB_URL, SB_KEY, { auth:{ persistSession:true, autoRefreshToken:true } });
+  if(channel) channel.unsubscribe();
+  channel = supabase.channel('spots_changes').on('postgres_changes', {event:'*',schema:'public',table:'spots'}, (payload) => {
+    const r = payload.new; const entry = findEntry(r.code);
+    if(entry){ entry.value = r.vehicle || ''; updateColor(entry, entry.value); }
+  }).subscribe();
+}
+
+// ======== UI ========
+let CURRENT_AREA = localStorage.getItem('cg_last_area') || 'p7';
+let CURRENT_SPOT = localStorage.getItem('cg_last_spot') || '';
+
+const tabsEl = document.getElementById('tabs');
+const host   = document.getElementById('spotHost');
+
+function buildTabs(){
+  tabsEl.innerHTML='';
+  AREAS.forEach(a => {
+    const b=document.createElement('button');
+    b.className='tab'+(a.id===CURRENT_AREA?' active':''); b.textContent=a.name; b.dataset.id=a.id;
+    b.onclick=()=>activateArea(a.id); tabsEl.appendChild(b);
+  });
+}
+
+function buildSpots(){
+  host.innerHTML='';
+  const area = AREAS.find(x=>x.id===CURRENT_AREA);
+  area.codes.forEach(code=>{
+    const row=document.createElement('div'); row.className='spot'; row.dataset.code=code;
+    const lab=document.createElement('div'); lab.className='label'; lab.textContent=code; row.appendChild(lab);
+    const inp=document.createElement('input'); inp.className='entry'; inp.placeholder='frei'; row.appendChild(inp);
+    inp.oninput=()=>updateColor(inp, inp.value);
+    row.onclick=()=>selectSpot(code);
+    host.appendChild(row);
+  });
+}
+
+function activateArea(id){
+  CURRENT_AREA=id; localStorage.setItem('cg_last_area', id);
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.dataset.id===id));
+  buildSpots();
+  hydrateFromDB();
+  if(CURRENT_SPOT && !AREAS.some(a=>a.codes.includes(CURRENT_SPOT))) CURRENT_SPOT='';
+  updateCurrentLabel();
+}
+
+function selectSpot(code){
+  CURRENT_SPOT=code; localStorage.setItem('cg_last_spot', code);
+  updateCurrentLabel();
+  const entry=findEntry(code); if(entry) entry.focus();
+}
+function updateCurrentLabel(){
+  document.getElementById('current').textContent = CURRENT_SPOT ? ('Ausgewählt: '+CURRENT_SPOT) : 'Kein Platz ausgewählt';
+}
+function findEntry(code){ return document.querySelector(`.spot[data-code="${cssAttr(code)}"] .entry`); }
+function cssAttr(s){ return String(s).replace(/"/g,'\"'); }
+function updateColor(inp, val){ const free=!val?.trim(); inp.classList.toggle('free', free); inp.classList.toggle('busy', !free); }
+
+// ======== DB-IO ========
+async function hydrateFromDB(){
+  if(!supabase) return;
+  const area = AREAS.find(x=>x.id===CURRENT_AREA);
+  const { data, error } = await supabase.from('spots').select('code, vehicle, comment').in('code', area.codes);
+  if(error){ toast('DB-Fehler beim Laden', true); console.error(error); return; }
+  const map = Object.fromEntries((data||[]).map(r=>[r.code, r]));
+  area.codes.forEach(code => { const entry=findEntry(code); if(!entry) return; const r = map[code]; entry.value = r?.vehicle || ''; updateColor(entry, entry.value); });
+}
+
+async function saveToDB(code, vehicle, comment){
+  const row = { code, area: CURRENT_AREA, vehicle: vehicle || null, comment: comment || null };
+  const { error } = await supabase.from('spots').upsert(row).select();
+  if(error) throw error;
+}
+
+// ======== Form-Handler ========
+function activeForm(){
+  const mobile = matchMedia('(max-width:900px)').matches;
+  return mobile
+    ? { fahrz:document.getElementById('fahrz_m'), komm:document.getElementById('komm_m'), ts:document.getElementById('ts_m') }
+    : { fahrz:document.getElementById('fahrz'),   komm:document.getElementById('komm'),   ts:document.getElementById('ts') };
+}
+
+async function doSave(){
+  if(!CURRENT_SPOT){ toast('Bitte zuerst einen Stellplatz auswählen.'); return; }
+  if(!supabase){ toast('Supabase-URL & Key in Einstellungen eintragen.'); return; }
+  const {fahrz, komm, ts} = activeForm();
+  const veh=(fahrz.value||'').trim(); const com=(komm.value||'').trim();
+  try{
+    await saveToDB(CURRENT_SPOT, veh, com);
+    const entry=findEntry(CURRENT_SPOT); if(entry){ entry.value=veh; updateColor(entry, veh); }
+    ts.textContent='Gespeichert: '+new Date().toLocaleString();
+    toast('Gespeichert ✓');
+  }catch(err){
+    console.error(err); toast('Speichern fehlgeschlagen', true);
+  }
+}
+
+function doClear(){
+  if(!CURRENT_SPOT){ toast('Bitte zuerst einen Stellplatz auswählen.'); return; }
+  const {fahrz, komm, ts} = activeForm();
+  fahrz.value=''; komm.value='';
+  const entry=findEntry(CURRENT_SPOT); if(entry){ entry.value=''; updateColor(entry, ''); }
+  ts.textContent='Feld geleert (grün = frei)';
+  if(supabase){ saveToDB(CURRENT_SPOT, '', '').catch(()=>{}); }
+}
+
+// ======== Settings ========
+const settingsBtn=document.getElementById('settingsBtn');
+settingsBtn.onclick=()=>{
+  const box=document.getElementById('settings');
+  const show=box.style.display==='none'||!box.style.display; box.style.display=show?'block':'none';
+  if(show){ document.getElementById('sbUrl').value=SB_URL; document.getElementById('sbKey').value=SB_KEY; }
+};
+document.getElementById('sbUrl').oninput = (e)=>{ SB_URL=e.target.value.trim(); persistCfg(); initSupabase().then(hydrateFromDB); };
+document.getElementById('sbKey').oninput = (e)=>{ SB_KEY=e.target.value.trim(); persistCfg(); initSupabase().then(hydrateFromDB); };
+function persistCfg(){ localStorage.setItem('cg_sb_cfg', JSON.stringify({url:SB_URL,key:SB_KEY})); }
+
+// ======== Bindings & Start ========
+document.getElementById('saveBtn').onclick=doSave;
+document.getElementById('clearBtn').onclick=doClear;
+document.getElementById('saveBtn_m').onclick=doSave;
+document.getElementById('clearBtn_m').onclick=doClear;
+
+function toast(msg, isErr){ const t=document.getElementById('toast'); t.textContent=msg; t.style.background=isErr?'#b91c1c':'var(--ci-primary)'; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2000); }
+
+buildTabs();
+buildSpots();
+initSupabase().then(hydrateFromDB);
+activateArea(CURRENT_AREA);
+if(CURRENT_SPOT) selectSpot(CURRENT_SPOT);
+</script>
+</body>
+</html>
